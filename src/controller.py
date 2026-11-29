@@ -7,6 +7,7 @@ release held input safely.
 """
 
 import logging
+import sys
 import threading
 import time
 from typing import Optional, Callable, List
@@ -20,6 +21,49 @@ pyautogui.FAILSAFE = True  # Move mouse to upper-left corner = emergency stop
 pyautogui.PAUSE = 0.01     # Minimal delay between pyautogui calls
 
 logger = logging.getLogger(__name__)
+
+
+def _quartz_button_poster():
+    """A direct left-button poster for macOS, or None where there isn't one.
+
+    pyautogui's mouseDown and mouseUp are slow on macOS for reasons that have
+    nothing to do with the button: each one first posts a mouse-*moved* event
+    to the current position and sleeps 10 ms for it, then sleeps another
+    ``pyautogui.PAUSE`` after the button event, and asks Quartz for the cursor
+    position and screen size several times along the way. The reel loop changes
+    the button on a large share of its ticks, so that was ~20 ms of sleeping per
+    change, the button landing ~10 ms after it was decided, and a stream of
+    move events for the game to process on top.
+
+    Posting the button event alone does none of that. The fail-safe corner
+    check is kept on presses, so the mouse-to-the-corner emergency stop still
+    works; a release is always posted, because a stop must never leave the
+    button down.
+    """
+    if sys.platform != "darwin":
+        return None
+    try:
+        import Quartz
+    except Exception:
+        return None
+
+    def post(down: bool) -> None:
+        location = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        if down and pyautogui.FAILSAFE and (
+            (int(location.x), int(location.y)) in pyautogui.FAILSAFE_POINTS
+        ):
+            raise pyautogui.FailSafeException(
+                "PyAutoGUI fail-safe triggered from mouse moving to a corner of the screen."
+            )
+        event = Quartz.CGEventCreateMouseEvent(
+            None,
+            Quartz.kCGEventLeftMouseDown if down else Quartz.kCGEventLeftMouseUp,
+            location,
+            Quartz.kCGMouseButtonLeft,
+        )
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+    return post
 
 
 class Controller:
@@ -57,6 +101,7 @@ class Controller:
         # release does not auto-repeat, so there is nothing else to debounce.
         self._hotkey_debounce_seconds = 0.2
         self.logger = logging.getLogger("controller")
+        self._post_button = _quartz_button_poster()
 
     def setup_killswitch(self, key_name: str = "f6") -> None:
         """Set up the global start/stop hotkey listener.
@@ -251,6 +296,23 @@ class Controller:
             return False
         return True
 
+    def _button(self, down: bool) -> None:
+        """Press or release the left button as cheaply as the platform allows."""
+        if self._post_button is not None:
+            try:
+                self._post_button(down)
+                return
+            except pyautogui.FailSafeException:
+                raise
+            except Exception as exc:
+                # A Quartz failure should cost speed, not the button.
+                self.logger.warning("Direct button event failed, using pyautogui: %s", exc)
+                self._post_button = None
+        if down:
+            pyautogui.mouseDown()
+        else:
+            pyautogui.mouseUp()
+
     def mouse_hold(self) -> None:
         """Press and hold the left mouse button.
 
@@ -261,7 +323,7 @@ class Controller:
             return
 
         if not self._mouse_held:
-            pyautogui.mouseDown()
+            self._button(down=True)
             self._mouse_held = True
             self.logger.debug("Mouse held down.")
 
@@ -276,7 +338,7 @@ class Controller:
         if not self._mouse_held and not force:
             return
         try:
-            pyautogui.mouseUp()
+            self._button(down=False)
         except Exception:
             pass
         self._mouse_held = False

@@ -114,6 +114,9 @@ class MacroEngine:
     # Small, because the point is only to tell movement from a still picture.
     STILL_READING_FRAMES = 5
     STILL_READING_EPSILON = 0.002
+    # How often the reel loop renders the live-vision overlay. The panel
+    # repaints every 80 ms; this is a little faster so it never shows a stale one.
+    VISION_RENDER_INTERVAL = 0.06
 
     def __init__(self, detector, controller, config_manager):
         """
@@ -186,6 +189,7 @@ class MacroEngine:
         self.status_hint = "Idle"
         self._last_hunt_log_time = 0.0
         self._vision_lock = threading.Lock()
+        self._last_vision_render = 0.0
         self._vision_snapshot = VisionSnapshot()
 
     def get_vision_snapshot(self) -> VisionSnapshot:
@@ -393,6 +397,7 @@ class MacroEngine:
                     last_settings_load = now
 
                 interval = settings.scan_interval_ms / 1000.0
+                tick_started = time.perf_counter()
 
                 if self.state == MacroState.CASTING:
                     self._do_casting(settings)
@@ -407,10 +412,14 @@ class MacroEngine:
                 else:
                     self._wait(interval)
 
-                # If we are reeling, we want maximum responsiveness,
-                # so we skip the extra sleep and rely on the scan_interval in the next loop.
-                # For other states, a small sleep is fine.
-                if self.state != MacroState.REELING:
+                if self.state == MacroState.REELING:
+                    # Paced to a deadline rather than run flat out. Every tick
+                    # is a screen grab, and unpaced grabs are what dragged the
+                    # game's frame rate down while reeling. The wait is only
+                    # what is left of the tick after the work, so a slow tick
+                    # is never made slower.
+                    self._wait(self._reel_tick_remaining(settings, tick_started))
+                else:
                     self._wait(interval)
 
         except Exception as e:
@@ -1063,6 +1072,14 @@ class MacroEngine:
         if self._hunt_has_stalled(settings):
             self._set_state(MacroState.CASTING)
 
+    @staticmethod
+    def _reel_tick_remaining(settings, tick_started: float) -> float:
+        """Seconds still to wait so a reel tick lasts at least 1/reel_max_fps."""
+        fps = float(getattr(settings, "reel_max_fps", 0.0) or 0.0)
+        if fps <= 0.0:
+            return 0.0
+        return max(0.0, 1.0 / fps - (time.perf_counter() - tick_started))
+
     def _do_reeling(self, settings):
         """
         Handle the reeling minigame.
@@ -1351,7 +1368,14 @@ class MacroEngine:
         on_target = result.on_target
         off_state = not on_target
 
-        if settings.show_live_vision:
+        # The panel repaints every 80 ms, so rendering the overlay on every
+        # tick threw most of the renders away and spent the CPU the game wanted.
+        now_render = time.perf_counter()
+        if (
+            settings.show_live_vision
+            and now_render - self._last_vision_render >= self.VISION_RENDER_INTERVAL
+        ):
+            self._last_vision_render = now_render
             overlay_extras = {
                 "predicted_fish_x": target_fish_x,
                 "effective_bar": effective_bar,

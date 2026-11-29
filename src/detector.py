@@ -24,6 +24,11 @@ from typing import Optional, Tuple
 import cv2
 import numpy as np
 
+# OpenCV spreads each call over a thread per core by default. Every frame here
+# is a strip a few hundred pixels wide, too small for the threads to pay off,
+# and on a laptop they take cores away from the game itself.
+cv2.setNumThreads(1)
+
 from src.config import ROIBounds
 from src.reel_vision import ReelReading, ReelVision
 from src.track_locator import TrackLocator
@@ -1191,7 +1196,7 @@ class Detector:
         vis = cv2.resize(frame, (w * scale_factor, h * scale_factor), interpolation=cv2.INTER_NEAREST)
 
         # Dim the image slightly so overlays pop
-        vis = (vis * 0.6).astype(np.uint8)
+        vis = cv2.convertScaleAbs(vis, alpha=0.6)
 
         # Add synthetic progress bar underneath
         prog_h = 12
