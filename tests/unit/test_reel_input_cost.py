@@ -130,3 +130,26 @@ def test_reel_tick_waits_out_the_rest_of_the_frame():
 
     settings.reel_max_fps = 0.0                    # cap disabled
     assert MacroEngine._reel_tick_remaining(settings, started) == 0.0
+
+
+def test_button_changes_respect_the_minimum_dwell(monkeypatch):
+    from src.config import Settings
+    from src.macro import MacroEngine
+
+    engine = MacroEngine.__new__(MacroEngine)
+    engine._button_state = False
+    engine._last_button_change = 0.0
+    settings = Settings()
+    settings.min_button_dwell_seconds = 0.15
+
+    clock = [100.0]
+    monkeypatch.setattr("src.macro.time.perf_counter", lambda: clock[0])
+
+    assert engine._dwell_gated(True, settings) is True      # first change goes through
+    clock[0] += 0.05
+    assert engine._dwell_gated(False, settings) is True     # too soon: stays held
+    clock[0] += 0.11
+    assert engine._dwell_gated(False, settings) is False    # dwell elapsed
+
+    settings.min_button_dwell_seconds = 0.0
+    assert engine._dwell_gated(True, settings) is True      # no floor: immediate

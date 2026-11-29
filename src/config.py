@@ -127,6 +127,9 @@ class Settings:
         control_max_brake_distance: Bound on the v^2 braking projection, so one bad edge cannot lurch the bar.
         control_lead_seconds: Fish velocity lookahead for the switching decision.
         control_stationary_speed: Below this fish speed, no lead is applied.
+        min_button_dwell_seconds: Shortest time the reel button stays held or released before it may
+            change again. Roblox stutters on each injected button change, so fewer changes keeps the
+            game smooth; 0 lets the controller change it every tick.
         reel_max_fps: Cap on reel-loop ticks per second. Each tick is a screen grab, and on macOS
             back-to-back grabs drag the game's own frame rate down; 0 removes the cap.
         humanize: Scatter cast/recast/shake timings and click positions instead of repeating them exactly.
@@ -225,6 +228,11 @@ class Settings:
     # reeling. 60 is the game's own default frame rate, so faster ticks would
     # mostly see repeated frames anyway; the controller was tuned at 50.
     reel_max_fps: float = 60.0
+
+    # Roblox drops frames on every injected button change (scripts/fps_probe.py),
+    # and the duty-cycle controller asked for 25-30 a second. 150 ms brings that
+    # to about 5 a second for about a point of win rate in scripts/fisch_sim.py.
+    min_button_dwell_seconds: float = 0.15
 
     # --- input variance (see src/humanize.py) ---
     # Left on by default. The cost is a few tens of milliseconds of scatter on
