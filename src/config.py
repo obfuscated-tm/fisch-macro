@@ -231,8 +231,9 @@ class Settings:
 
     # Roblox drops frames on every injected button change (scripts/fps_probe.py),
     # and the duty-cycle controller asked for 25-30 a second. 150 ms brings that
-    # to about 5 a second for about a point of win rate in scripts/fisch_sim.py.
-    min_button_dwell_seconds: float = 0.15
+    # to about 5 a second for about a point of win rate in scripts/fisch_sim.py;
+    # 100 ms (about 6.5 a second) trades a little of that for a steadier bar.
+    min_button_dwell_seconds: float = 0.10
 
     # --- input variance (see src/humanize.py) ---
     # Left on by default. The cost is a few tens of milliseconds of scatter on
