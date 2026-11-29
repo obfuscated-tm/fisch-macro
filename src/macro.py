@@ -114,6 +114,9 @@ class MacroEngine:
     # Small, because the point is only to tell movement from a still picture.
     STILL_READING_FRAMES = 5
     STILL_READING_EPSILON = 0.002
+    # How often the reel loop renders the live-vision overlay. The panel
+    # repaints every 80 ms; this is a little faster so it never shows a stale one.
+    VISION_RENDER_INTERVAL = 0.06
 
     def __init__(self, detector, controller, config_manager):
         """
@@ -186,6 +189,9 @@ class MacroEngine:
         self.status_hint = "Idle"
         self._last_hunt_log_time = 0.0
         self._vision_lock = threading.Lock()
+        self._last_vision_render = 0.0
+        self._button_state = False
+        self._last_button_change = 0.0
         self._vision_snapshot = VisionSnapshot()
 
     def get_vision_snapshot(self) -> VisionSnapshot:
@@ -393,6 +399,7 @@ class MacroEngine:
                     last_settings_load = now
 
                 interval = settings.scan_interval_ms / 1000.0
+                tick_started = time.perf_counter()
 
                 if self.state == MacroState.CASTING:
                     self._do_casting(settings)
@@ -407,10 +414,14 @@ class MacroEngine:
                 else:
                     self._wait(interval)
 
-                # If we are reeling, we want maximum responsiveness,
-                # so we skip the extra sleep and rely on the scan_interval in the next loop.
-                # For other states, a small sleep is fine.
-                if self.state != MacroState.REELING:
+                if self.state == MacroState.REELING:
+                    # Paced to a deadline rather than run flat out. Every tick
+                    # is a screen grab, and unpaced grabs are what dragged the
+                    # game's frame rate down while reeling. The wait is only
+                    # what is left of the tick after the work, so a slow tick
+                    # is never made slower.
+                    self._wait(self._reel_tick_remaining(settings, tick_started))
+                else:
                     self._wait(interval)
 
         except Exception as e:
@@ -443,6 +454,8 @@ class MacroEngine:
         self._saw_midgame_progress = False
         self._prev_progress = 0.0
         self._last_good_read_time = 0.0
+        self._button_state = False
+        self._last_button_change = 0.0
 
         # Rebuild the controller from settings each fight so tuning changes
         # take effect without a restart, and clear the vision's per-fight
@@ -1063,6 +1076,34 @@ class MacroEngine:
         if self._hunt_has_stalled(settings):
             self._set_state(MacroState.CASTING)
 
+    def _dwell_gated(self, want_hold: bool, settings) -> bool:
+        """The button state to send, given a minimum time between changes.
+
+        Roblox stutters on every injected button change -- measured with
+        scripts/fps_probe.py, five changes a second already take the game from
+        120 fps to 40-50, while the same clicking by hand does not -- and the
+        duty-cycle controller asked for 25-30 a second. A floor on how long the
+        button stays in one state cuts that to ~5 a second at a small cost in
+        steering (scripts/fisch_sim.py: 97% -> 96% at 150 ms).
+
+        This never declines to act: it returns a definite state every tick and
+        the caller always applies it, so it cannot latch the button down.
+        """
+        dwell = max(0.0, float(getattr(settings, "min_button_dwell_seconds", 0.0) or 0.0))
+        now = time.perf_counter()
+        if want_hold != self._button_state and now - self._last_button_change >= dwell:
+            self._button_state = want_hold
+            self._last_button_change = now
+        return self._button_state
+
+    @staticmethod
+    def _reel_tick_remaining(settings, tick_started: float) -> float:
+        """Seconds still to wait so a reel tick lasts at least 1/reel_max_fps."""
+        fps = float(getattr(settings, "reel_max_fps", 0.0) or 0.0)
+        if fps <= 0.0:
+            return 0.0
+        return max(0.0, 1.0 / fps - (time.perf_counter() - tick_started))
+
     def _do_reeling(self, settings):
         """
         Handle the reeling minigame.
@@ -1318,10 +1359,17 @@ class MacroEngine:
             budget = max(0.0, settings.blind_coast_seconds)
 
             if blind_for <= budget and self._last_action_type == "hold":
+                coast = self._dwell_gated(True, settings)
+            else:
+                coast = self._dwell_gated(False, settings)
+                self._last_action_type = "release" if not coast else self._last_action_type
+            if coast:
                 self.controller.mouse_hold()
             else:
                 self.controller.mouse_release()
-                self._last_action_type = "release"
+            # decide() is skipped on these ticks, so the bar estimator would
+            # otherwise go on believing whatever it last commanded.
+            self._reel_controller.applied(coast)
             return
 
         self._last_good_read_time = time.time()
@@ -1329,8 +1377,11 @@ class MacroEngine:
         bar_center = (bar_left + bar_right) / 2.0
 
         decision = self._reel_controller.decide(fish_x, bar_center)
+        hold = self._dwell_gated(decision.hold, settings)
+        if hold != decision.hold:
+            self._reel_controller.applied(hold)
 
-        if decision.hold:
+        if hold:
             self.controller.mouse_hold()
         else:
             self.controller.mouse_release()
@@ -1351,7 +1402,14 @@ class MacroEngine:
         on_target = result.on_target
         off_state = not on_target
 
-        if settings.show_live_vision:
+        # The panel repaints every 80 ms, so rendering the overlay on every
+        # tick threw most of the renders away and spent the CPU the game wanted.
+        now_render = time.perf_counter()
+        if (
+            settings.show_live_vision
+            and now_render - self._last_vision_render >= self.VISION_RENDER_INTERVAL
+        ):
+            self._last_vision_render = now_render
             overlay_extras = {
                 "predicted_fish_x": target_fish_x,
                 "effective_bar": effective_bar,

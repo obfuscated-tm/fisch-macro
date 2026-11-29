@@ -216,6 +216,8 @@ Everything is in `settings.json` and every slider writes to it live — the **Se
 |---|---|---|
 | `killswitch_key` | `f6` | Global start/stop hotkey |
 | `scan_interval_ms` | `20` | Loop period; lower is more responsive and more CPU |
+| `reel_max_fps` | `60` | Cap on screen grabs per second while reeling. Grabbing flat out dragged Roblox's own frame rate down on macOS; `0` removes the cap |
+| `min_button_dwell_seconds` | `0.10 s` | Shortest hold or release while reeling. Roblox stutters on every injected press, so fewer changes keep it smoother; `0` restores per-tick steering |
 | `cast_hold_time` | `0.68 s` | How long the cast click is held |
 | `recast_delay` | `2.5 s` | Pause after a catch before recasting |
 | `control_duty_kp` | `10.0` | Steering strength — duty per track-width of error |

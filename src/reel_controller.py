@@ -291,6 +291,16 @@ class ReelController:
     def holding(self) -> bool:
         return self._holding
 
+    def applied(self, hold: bool) -> None:
+        """Record the command actually sent when it differs from decide()'s.
+
+        The bar estimator replays the commands this class issued, so a tick
+        on which the caller sent something else -- a minimum dwell holding the
+        button where it was, or a detection dropout it coasted through -- has
+        to be reported back, or the estimate drifts from the real bar.
+        """
+        self._holding = hold
+
     def decide(
         self,
         fish_x: float,
