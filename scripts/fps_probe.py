@@ -12,6 +12,9 @@ macro does (one Quartz button event per change, ~half the time held) for 10 s.
 Try 5, 15 and 30: if the game's FPS falls as the rate rises, the cost is the
 game handling each press.
 
+--hold-ms H --gap-ms G presses for H ms and releases for G ms, repeatedly,
+to tell a stutter on every press from one on presses after a long release.
+
 Add --method session / source / pid to try other ways of sending the
 button; see click() for what each one changes.
 
@@ -57,7 +60,7 @@ def _roblox_pid(Quartz):
     return None
 
 
-def click(hz: float, seconds: float, method: str) -> None:
+def click(hold_s: float, gap_s: float, seconds: float, method: str) -> None:
     """Toggle the button using one of several ways of sending it.
 
     hid      what the macro does now: an event with no source, posted at the
@@ -97,17 +100,16 @@ def click(hz: float, seconds: float, method: str) -> None:
     for n in (3, 2, 1):
         print(f"starting in {n}… (cursor on the game)")
         time.sleep(1.0)
-    print(f"[{method}] toggling the left button {hz:g}x/s for {seconds:g}s")
-    period = 1.0 / hz
-    held = False
+    print(f"[{method}] press {hold_s*1000:.0f} ms, release {gap_s*1000:.0f} ms, for {seconds:g}s")
     end = time.perf_counter() + seconds
     changes = 0
     try:
         while time.perf_counter() < end:
-            held = not held
-            button(held)
-            changes += 1
-            time.sleep(period)
+            button(True)
+            time.sleep(hold_s)
+            button(False)
+            time.sleep(gap_s)
+            changes += 2
     finally:
         button(False)
     print(f"{changes} button changes")
@@ -117,14 +119,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--hz", type=float, default=0.0, help="screen grabs per second")
     ap.add_argument("--click-hz", type=float, default=0.0, help="button changes per second")
+    ap.add_argument("--hold-ms", type=float, default=0.0, help="press length, with --gap-ms")
+    ap.add_argument("--gap-ms", type=float, default=0.0, help="release length, with --hold-ms")
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--method", default="hid", choices=["hid", "session", "source", "pid"],
                     help="how button events are sent (see click())")
     args = ap.parse_args()
 
     try:
-        if args.click_hz > 0:
-            click(args.click_hz, args.seconds, args.method)
+        if args.hold_ms > 0 and args.gap_ms > 0:
+            click(args.hold_ms / 1000, args.gap_ms / 1000, args.seconds, args.method)
+        elif args.click_hz > 0:
+            half = 1.0 / args.click_hz
+            click(half, half, args.seconds, args.method)
         elif args.hz > 0:
             grab(args.hz, args.seconds)
         else:
