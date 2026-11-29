@@ -218,7 +218,7 @@ class Settings:
     control_duty_kp: float = 10.0
     control_duty_ki: float = 0.6
     control_max_brake_distance: float = 0.35
-    control_lead_seconds: float = 0.07
+    control_lead_seconds: float = 0.0   # see ControlParams.lead_seconds
     control_stationary_speed: float = 0.05
 
     # Reeling used to run with no pause at all, so it grabbed the screen as
