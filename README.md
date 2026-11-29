@@ -223,7 +223,7 @@ Everything is in `settings.json` and every slider writes to it live — the **Se
 | `control_duty_kp` | `10.0` | Steering strength — duty per track-width of error |
 | `control_duty_ki` | `0.6` | Steering trim; corrects a wrong neutral estimate per rod |
 | `control_neutral_duty` | `0.538` | Hold fraction that cancels the bar's drift |
-| `control_lead_seconds` | `0.07 s` | Fish lookahead; long leads amplify noise into overshoot |
+| `control_lead_seconds` | `0 s` | Fish lookahead. Off by default: it amplified detector glitches into a jumpy aim point and won nothing in the sim |
 | `min_catch_seconds` | `4.0 s` | Floor before a catch is believable |
 | `auto_recast` / `shake_enabled` | `on` / `off` | Cycle automation toggles |
 | `hunt_timeout_seconds` | `90 s` | Recast when a hunt produces nothing at all (`0` disables) |

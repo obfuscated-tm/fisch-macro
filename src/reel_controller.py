@@ -68,7 +68,12 @@ class ControlParams:
 
     # How far ahead to project the fish's motion. Small — the fish changes
     # direction unpredictably, so long lookaheads amplify noise into overshoot.
-    lead_seconds: float = 0.07
+    # Off by default. In scripts/fisch_sim.py with the detector's real failure
+    # modes (multi-frame glyph latches, dropouts) a 0.07 s lead won nothing
+    # measurable and made the aim point ~45% noisier than aiming at the fish;
+    # the bar estimator already handles the half of the problem that is
+    # predictable, the bar's own momentum.
+    lead_seconds: float = 0.0
     max_lead: float = 0.12
 
     # Duty-cycle control. neutral_duty is the hold fraction that cancels
@@ -90,6 +95,29 @@ class ControlParams:
     # widths away and slam the duty cycle to a limit — the bar lurches, the next
     # frame corrects it, and the result is a visible oscillation.
     max_brake_distance: float = 0.35
+
+    # --- fish prediction hardening ---
+    # The detector's fish errors are not independent per frame: an arrow glyph
+    # latched for a few frames, the marker's segment splitting as it crosses a
+    # bar edge. A median over five samples cannot reject an error that fills
+    # three of them, and the lead then projects it forward, so the predicted
+    # fish jumped around the track. Each of these takes away one way that
+    # happened.
+    #
+    # A reading further than fish_outlier_step from the median of the last few
+    # is replaced by that median, so a one-frame latch never reaches the aim
+    # point or the velocity. Clean readings pass through untouched.
+    fish_median_window: int = 5
+    fish_outlier_step: float = 0.03
+    # The fastest real glide (lowest resilience: 0.32 of the track in 0.13 s)
+    # is ~2.5 track widths/s; velocity_max (4.0) let detector jumps through.
+    fish_velocity_max: float = 2.5
+    # Cap the lead at a fraction of the bar's width. A 0.12 lead on a 0.20 bar
+    # put the aim point outside the bar while the fish sat in its middle.
+    lead_bar_fraction: float = 0.25
+    # After this long without a reading the fish's history is stale: its old
+    # positions and the new one imply a velocity it never had.
+    fish_gap_reset: float = 0.25
 
     # Treat the fish as stationary below this speed, so noise in a parked fish
     # does not get projected into a phantom lead.
@@ -279,7 +307,9 @@ class ReelController:
         self.reset()
 
     def reset(self) -> None:
-        self._fish = _Differentiator(self.p.velocity_window, self.p.velocity_max)
+        self._fish = _Differentiator(self.p.velocity_window, self.p.fish_velocity_max)
+        self._fish_raw: Deque[float] = deque(maxlen=max(1, self.p.fish_median_window))
+        self._last_fish_time: Optional[float] = None
         self._bar = _Differentiator(self.p.velocity_window, self.p.velocity_max)
         self._estimator = _BarEstimator(self.p)
         self._holding = False
@@ -306,9 +336,24 @@ class ReelController:
         fish_x: float,
         bar_center: float,
         now: Optional[float] = None,
+        bar_width: Optional[float] = None,
     ) -> ControlDecision:
         """Return the command for this tick. Always returns a definite state."""
         now = time.time() if now is None else now
+        if (
+            self._last_fish_time is not None
+            and now - self._last_fish_time > self.p.fish_gap_reset
+        ):
+            self._fish.reset()
+            self._fish_raw.clear()
+        self._last_fish_time = now
+        self._fish_raw.append(fish_x)
+        median = sorted(self._fish_raw)[len(self._fish_raw) // 2]
+        # A clean reading is used as is: a median of a moving fish trails it
+        # by a sample. Only a reading that disagrees with its neighbours by
+        # more than a real fish moves in one tick is replaced.
+        if abs(fish_x - median) > self.p.fish_outlier_step:
+            fish_x = median
         self._fish.add(fish_x, now)
         self._bar.add(bar_center, now)
 
@@ -330,7 +375,10 @@ class ReelController:
         # than that is projected precisely as it was before.
         lead = fish_v * self.p.lead_seconds
         lead *= min(1.0, abs(fish_v) / max(self.p.stationary_speed, 1e-6))
-        lead = max(-self.p.max_lead, min(self.p.max_lead, lead))
+        max_lead = self.p.max_lead
+        if bar_width is not None and bar_width > 0:
+            max_lead = min(max_lead, self.p.lead_bar_fraction * bar_width)
+        lead = max(-max_lead, min(max_lead, lead))
         fish_projected = fish_x + lead
 
         # Project the bar forward by the distance it needs to stop. For a

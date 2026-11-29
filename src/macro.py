@@ -1376,7 +1376,9 @@ class MacroEngine:
 
         bar_center = (bar_left + bar_right) / 2.0
 
-        decision = self._reel_controller.decide(fish_x, bar_center)
+        decision = self._reel_controller.decide(
+            fish_x, bar_center, bar_width=bar_right - bar_left
+        )
         hold = self._dwell_gated(decision.hold, settings)
         if hold != decision.hold:
             self._reel_controller.applied(hold)

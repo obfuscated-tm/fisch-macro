@@ -23,10 +23,12 @@ from src.reel_controller import ControlParams, ReelController  # noqa: E402
 
 DT = 0.02
 
+# The lead is off by default now; these tests are about how it behaves when on.
+
 
 def lead_at(speed, params=None):
     """The projection offset the controller settles on for a steady speed."""
-    params = params or ControlParams()
+    params = params or ControlParams(lead_seconds=0.07)
     ctrl = ReelController(params)
     x, t = 0.5, 0.0
     decision = None
@@ -38,7 +40,7 @@ def lead_at(speed, params=None):
 
 
 def test_the_projection_fades_in_rather_than_switching_on():
-    params = ControlParams()
+    params = ControlParams(lead_seconds=0.07)
     step = params.stationary_speed / 8.0
     speeds = [step * i for i in range(1, 17)]   # spans the threshold
 
@@ -53,7 +55,7 @@ def test_the_projection_fades_in_rather_than_switching_on():
 
 def test_a_fish_above_the_threshold_is_projected_exactly_as_before():
     """The taper is 1 at stationary_speed, so faster fish are untouched."""
-    params = ControlParams()
+    params = ControlParams(lead_seconds=0.07)
     speed = params.stationary_speed * 3
 
     assert lead_at(speed, params) == pytest.approx(
