@@ -163,6 +163,7 @@ class MacroEngine:
         self._last_action_time = 0.0
         self._last_action_type = None  # 'hold', 'release', 'rapid_click'
         self._last_shake_click_time = 0.0
+        self._last_shake_press_time = 0.0
         # When the current hunt began, or None outside one. See _hunt_has_stalled.
         self._hunt_started_at: Optional[float] = None
         self._saw_midgame_progress = False
@@ -756,8 +757,18 @@ class MacroEngine:
         )
 
     def _try_click_shake(self, settings, result) -> bool:
-        """Click a visible SHAKE prompt if enabled and off cooldown."""
-        if not settings.shake_enabled or result.shake_pos is None:
+        """Shake if enabled: press Return, or click a visible SHAKE prompt.
+
+        Returns True only when a click was made, which the callers treat as
+        this tick's action. Return presses never claim the tick, so a bite is
+        still noticed on the same frame.
+        """
+        if not settings.shake_enabled:
+            return False
+        if getattr(settings, "shake_method", "enter") == "enter":
+            self._press_shake_key(settings, result)
+            return False
+        if result.shake_pos is None:
             return False
         confidence = getattr(result, "shake_confidence", 0.0)
         if confidence < settings.shake_min_confidence:
@@ -783,6 +794,31 @@ class MacroEngine:
         self._hunt_started_at = now
         self._emit_log("Clicked SHAKE button")
         return True
+
+    def _press_shake_key(self, settings, result) -> None:
+        """Press Return on an interval for as long as the hunt lasts.
+
+        Fisch shakes for you on Return, so this does not wait for the circle
+        to be detected -- detection is what made clicking unreliable. Pressing
+        when no prompt is up does nothing in game. A confident detection still
+        counts as progress for the hunt watchdog, as a click did.
+        """
+        now = time.time()
+        if (
+            result.shake_pos is not None
+            and getattr(result, "shake_confidence", 0.0) >= settings.shake_min_confidence
+        ):
+            self._hunt_started_at = now
+        interval = _humanized(
+            settings,
+            getattr(settings, "shake_enter_interval_seconds", 0.125),
+            floor=0.05,
+        )
+        if now - self._last_shake_press_time < interval:
+            return
+        self.controller.press_key("return")
+        self._last_shake_press_time = now
+        logger.debug("Pressed Return to shake")
 
     def _progress_finish_plausible(self, progress: float, max_progress_jump: float) -> bool:
         """Reject single-frame VFX spikes that jump progress unrealistically."""
@@ -994,6 +1030,10 @@ class MacroEngine:
             self._publish_hunt_status(result, settings)
             if self._try_start_reeling(result, settings, "after cast"):
                 return
+            # Shake prompts can come up while the line is still settling, and
+            # this window used to sit them out: no presses for its first
+            # post_cast_bite_window seconds, which is most of a short lure.
+            self._try_click_shake(settings, result)
             if self._wait(interval):
                 break
 

@@ -80,6 +80,9 @@ class Settings:
         max_progress_jump: Ignore single-frame progress spikes larger than this (VFX).
         progress_finish_reset_frames: Consecutive sub-threshold frames before resetting progress finish debounce.
         min_catch_seconds: Minimum seconds in reeling before any catch can register.
+        shake_method: How auto shake shakes: "enter" presses Return (Fisch shakes
+            for you), "click" clicks the detected SHAKE circle.
+        shake_enter_interval_seconds: Seconds between Return presses while hunting.
         shake_click_cooldown_seconds: Minimum seconds between auto-shake clicks.
         shake_min_confidence: Minimum detection confidence (0–1) required to click SHAKE.
         shake_scan_every: Scan for SHAKE only every Nth tick; the ROI is huge and dominates tick cost.
@@ -156,6 +159,11 @@ class Settings:
     max_progress_jump: float = 0.35
     progress_finish_reset_frames: int = 2
     min_catch_seconds: float = 5.0
+    # Pressing Return makes Fisch shake for you, so "enter" needs neither the
+    # circle's position nor a confident detection -- clicking it relied on
+    # both and did not work. "click" keeps the old behaviour.
+    shake_method: str = "enter"
+    shake_enter_interval_seconds: float = 0.125
     shake_click_cooldown_seconds: float = 0.12
     shake_min_confidence: float = 0.42
     shake_scan_every: int = 4

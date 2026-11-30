@@ -160,6 +160,7 @@ class MacroGUI:
             self.scan_interval_var,
             self.auto_recast_var,
             self.shake_enabled_var,
+            self.shake_rate_var,
             self.humanize_var,
             self.duty_kp_var,
             self.duty_ki_var,
@@ -659,6 +660,13 @@ class MacroGUI:
             content,
             "Auto Recast", self.auto_recast_var,
             "Auto Shake", self.shake_enabled_var,
+        )
+
+        # Presses a second is how people think about it; settings store the gap.
+        interval = max(0.05, float(self.settings.shake_enter_interval_seconds or 0.125))
+        self.shake_rate_var = tk.IntVar(value=max(1, min(20, round(1.0 / interval))))
+        self._add_slider(
+            content, "Shake Speed", self.shake_rate_var, 1, 20, 1, suffix="/s"
         )
 
         self.show_live_vision_var = tk.BooleanVar(value=self.settings.show_live_vision)
@@ -1272,6 +1280,9 @@ class MacroGUI:
             self.settings.scan_interval_ms = int(self.scan_interval_var.get())
             self.settings.auto_recast = self.auto_recast_var.get()
             self.settings.shake_enabled = self.shake_enabled_var.get()
+            self.settings.shake_enter_interval_seconds = 1.0 / max(
+                1, int(self.shake_rate_var.get())
+            )
             self.settings.humanize = self.humanize_var.get()
             self.settings.control_duty_kp = self.duty_kp_var.get()
             self.settings.control_duty_ki = self.duty_ki_var.get()

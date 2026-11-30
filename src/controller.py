@@ -66,6 +66,30 @@ def _quartz_button_poster():
     return post
 
 
+# macOS virtual key codes (Carbon kVK_*), for keys the macro presses itself.
+_MAC_KEYCODES = {"return": 36, "enter": 36}
+
+
+def _quartz_key_poster():
+    """A direct key poster for macOS, or None where there isn't one.
+
+    Same reasoning as the button poster: pyautogui.press sleeps PAUSE after
+    each event and goes through more layers than a single CGEventPost.
+    """
+    if sys.platform != "darwin":
+        return None
+    try:
+        import Quartz
+    except Exception:
+        return None
+
+    def post(keycode: int, down: bool) -> None:
+        event = Quartz.CGEventCreateKeyboardEvent(None, keycode, down)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+    return post
+
+
 class Controller:
     """Manages mouse input and the global hotkey for the fishing macro.
 
@@ -102,6 +126,7 @@ class Controller:
         self._hotkey_debounce_seconds = 0.2
         self.logger = logging.getLogger("controller")
         self._post_button = _quartz_button_poster()
+        self._post_key = _quartz_key_poster()
 
     def setup_killswitch(self, key_name: str = "f6") -> None:
         """Set up the global start/stop hotkey listener.
@@ -372,6 +397,32 @@ class Controller:
             pyautogui.click()
 
         self.logger.debug("Mouse clicked at (%s, %s).", x, y)
+
+    def press_key(self, key: str = "return", hold_seconds: float = 0.03) -> None:
+        """Tap a key: down, a short hold so the game sees it for a frame, up.
+
+        Used for auto shake, where Fisch shakes for you on Return. Does nothing
+        once the killswitch has fired. The key-up is always sent, even if the
+        hold is interrupted, so a key is never left down.
+        """
+        if not self._check_safety():
+            return
+        keycode = _MAC_KEYCODES.get(key.lower())
+        if self._post_key is not None and keycode is not None:
+            try:
+                self._post_key(keycode, True)
+                try:
+                    if hold_seconds > 0:
+                        time.sleep(hold_seconds)
+                finally:
+                    self._post_key(keycode, False)
+                self.logger.debug("Pressed %s.", key)
+                return
+            except Exception as exc:
+                self.logger.warning("Direct key event failed, using pyautogui: %s", exc)
+                self._post_key = None
+        pyautogui.press(key)
+        self.logger.debug("Pressed %s.", key)
 
     def rapid_click(
         self, count: int = 3, interval: float = 0.05, jitter_frac: float = 0.0
