@@ -811,7 +811,7 @@ class MacroEngine:
             self._hunt_started_at = now
         interval = _humanized(
             settings,
-            getattr(settings, "shake_enter_interval_seconds", 0.25),
+            getattr(settings, "shake_enter_interval_seconds", 0.125),
             floor=0.05,
         )
         if now - self._last_shake_press_time < interval:

@@ -163,7 +163,7 @@ class Settings:
     # circle's position nor a confident detection -- clicking it relied on
     # both and did not work. "click" keeps the old behaviour.
     shake_method: str = "enter"
-    shake_enter_interval_seconds: float = 0.25
+    shake_enter_interval_seconds: float = 0.125
     shake_click_cooldown_seconds: float = 0.12
     shake_min_confidence: float = 0.42
     shake_scan_every: int = 4

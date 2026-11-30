@@ -55,11 +55,11 @@ def test_presses_return_without_a_detected_prompt():
 
 def test_presses_are_spaced_by_the_interval():
     eng = _engine()
-    settings = Settings(humanize=False, shake_enter_interval_seconds=0.25)
+    settings = Settings(humanize=False, shake_enter_interval_seconds=0.125)
     eng._try_click_shake(settings, NOTHING)
     eng._try_click_shake(settings, NOTHING)
     assert len(eng.controller.keys) == 1
-    eng._last_shake_press_time = time.time() - 0.3
+    eng._last_shake_press_time = time.time() - 0.2
     eng._try_click_shake(settings, NOTHING)
     assert len(eng.controller.keys) == 2
 
