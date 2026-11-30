@@ -1030,6 +1030,10 @@ class MacroEngine:
             self._publish_hunt_status(result, settings)
             if self._try_start_reeling(result, settings, "after cast"):
                 return
+            # Shake prompts can come up while the line is still settling, and
+            # this window used to sit them out: no presses for its first
+            # post_cast_bite_window seconds, which is most of a short lure.
+            self._try_click_shake(settings, result)
             if self._wait(interval):
                 break
 
